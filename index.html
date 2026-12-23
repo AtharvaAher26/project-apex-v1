@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en"><head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>PROJECT APEX v1.0.0</title>  <script type="module" crossorigin src="./assets/index-ROU4lFye.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-BcGc_fnw.css">
+</head>
+<body>
+<div id="app"></div>
+<div id="hud">
+  <div id="title">PROJECT APEX <span>v1.0.0 · Sakura Coast test circuit · placeholder car model</span></div>
+  <div id="dash">
+    <div id="speed">0</div><div class="unit">km/h</div>
+    <div id="gear">N</div>
+    <div id="rpmbar"><div id="rpmfill"></div></div>
+    <div id="rpm">900 rpm</div>
+    <div id="lap">Lap --:--.--- · Best --:--.---</div>
+    <div id="trackinfo"></div><div id="modeinfo"></div>
+  </div>
+  <div id="help">W/↑ throttle · S/↓ brake/reverse · A D steer · Space handbrake · C camera · R reset · Gamepad supported</div>
+  <div id="panel">
+    <h3>Tuning</h3>
+    <label>Grip <input id="t-grip" type="range" min="0.7" max="1.5" step="0.01" value="1"><span></span></label>
+    <label>Power <input id="t-power" type="range" min="0.6" max="1.6" step="0.01" value="1"><span></span></label>
+    <label>Suspension <input id="t-susp" type="range" min="0.6" max="1.6" step="0.01" value="1"><span></span></label>
+    <label>Brakes <input id="t-brake" type="range" min="0.6" max="1.6" step="0.01" value="1"><span></span></label>
+    <button id="reset">Reset car (R)</button>
+    <button id="camera">Camera (C)</button>
+  </div>
+    <div id="menu">
+    <div class="menu-card">
+      <h1>PROJECT APEX</h1><p class="sub">Sakura Coast · v1.0.0</p>
+      <div id="profile"></div>
+      <h3>Mode</h3><div class="row" id="mode-row">
+        <button data-mode="free">Free Roam</button><button data-mode="time">Time Trial</button>
+        <button data-mode="sprint">Sprint Checkpoints</button><button data-mode="drift">Drift Challenge</button></div>
+      <h3>Car / Garage</h3><div class="row" id="car-row">
+        <button data-car="0">Apex Coupe</button><button data-car="1">Sakura Tuner</button><button data-car="2">GT-Ridge</button></div>
+      <div class="row" id="paint-row">
+        <button data-paint="0xb01020" style="background:#b01020">Red</button>
+        <button data-paint="0x1450c8" style="background:#1450c8">Blue</button>
+        <button data-paint="0xf2f2f2" style="background:#f2f2f2;color:#111">White</button>
+        <button data-paint="0x111318" style="background:#111318">Black</button>
+        <button data-paint="0xff8a00" style="background:#ff8a00">Orange</button></div>
+      <h3>Conditions</h3><div class="row">
+        <button id="time-btn">Time: Day</button><button id="weather-btn">Weather: Clear</button>
+        <button id="quality-btn">Quality: High</button><button id="sound-btn">Sound: Off</button></div>
+      <button id="drive-btn">DRIVE</button>
+      <p class="fine">WASD drive · Space handbrake · C camera · R reset · M menu · Gamepad + touch supported</p>
+    </div>
+  </div>
+  <div id="touch">
+    <div class="t-left"><button data-touch="left">◀</button><button data-touch="right">▶</button></div>
+    <div class="t-right"><button data-touch="brake">BRAKE</button><button data-touch="hand">DRIFT</button><button data-touch="throttle">GAS</button></div>
+  </div>
+  <div id="loading">Loading physics…</div>
+</div>
+</body></html>
