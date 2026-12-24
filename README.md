@@ -1,4 +1,4 @@
-# PROJECT APEX v1.0.0 — Sakura Coast
+# PROJECT APEX v1.1.0 — Sakura Coast
 
 Browser open-world-style racing game foundation: handling-first raycast-wheel physics
 on a 2.13 km Japanese-coast-inspired test circuit (straight, fast bend, hairpin,
@@ -34,9 +34,18 @@ Test machine target: Lenovo LOQ, RTX 5060, Chrome/Edge.
 - **Controls:** WASD/arrows, Space handbrake, C camera, R reset, M menu,
   gamepad (stick + triggers), mobile touch buttons.
 - **Tuning panel:** live grip / power / suspension / brakes sliders.
-- **Graphics:** PBR clearcoat paint, IBL environment, ACES tone mapping, dynamic
-  shadows, procedural asphalt/grass, instanced trees (incl. sakura), mountains, sea.
-  Quality High/Medium/Low.
+- **Graphics (v1.1, `src/graphics.ts`, all procedural — no external assets):**
+  1. displacement-mapped cracked rock cliffs (height + normal maps from fbm noise),
+  2. recursive fractal sakura/green hero trees, 3. alpha-masked leaf/fern/vine cards,
+  4. procedural wood/bark/moss textures, 5. PCSS soft shadows (blocker search +
+  penumbra + variable PCF, shader-chunk patch), 6. GTAO ambient occlusion,
+  7. planar-reflection mirror pool (Reflector) with waterfall, 8. flow-map water
+  (sea, stream, pool sheen), 9. mist / waterfall spray / falling sakura petals,
+  10. volumetric light shafts + haze, 11. emissive lanterns + Unreal bloom.
+  PBR clearcoat paint, IBL, ACES tone mapping. Quality **Ultra/High/Medium/Low**:
+  GTAO, bloom, planar reflection and PCSS run only on Ultra/High; default is High
+  on desktop and Medium on coarse-pointer/mobile. QA view params:
+  `?quality=Ultra&time=Night&weather=Fog&drive=1`.
 
 ## Honest limitations
 - Car model is a **clearly labelled detailed procedural placeholder** (separate
@@ -45,6 +54,11 @@ Test machine target: Lenovo LOQ, RTX 5060, Chrome/Edge.
 - World is one 2.13 km circuit + skid pad, not a full open world city.
 - AI traffic follows the spline; no racing AI/opponents yet.
 - Engine sound is synthesized, not sampled.
-- 60 FPS / driving feel on the RTX 5060 laptop is **untested** (headless
-  SwiftShader here is far slower); physics targets are verified by automated
+- 60 FPS / driving feel on the RTX 5060 laptop is **untested**, and Ultra
+  (4096 shadow map + GTAO + planar reflection + bloom) is aimed at that class of
+  GPU — drop to High/Medium if it stutters (headless SwiftShader here is far
+  slower and is layout evidence only); physics targets are verified by automated
   tests instead. See `QA.md`.
+- Light shafts are the standard real-time approximation (additive slanted
+  volumes), not true volumetric ray-marching; GTAO treats alpha-cutout canopy
+  cards as solid quads, so AO inside canopies is approximate.

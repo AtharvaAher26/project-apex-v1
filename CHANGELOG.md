@@ -1,5 +1,15 @@
 # Changelog
 
+## v1.1.0 — 2026-12-25 (graphics pass, physics untouched)
+- 11 techniques in `src/graphics.ts`, all procedural: displacement-mapped cracked
+  cliffs, recursive fractal sakura, alpha-masked leaf/fern/vine cards, procedural
+  wood/bark/moss, PCSS soft shadows, GTAO, planar-reflection pool + waterfall,
+  flow-map sea/stream/pool, mist/spray/petal particles, volumetric light shafts,
+  emissive lanterns + bloom. Torii gate at the start line.
+- Quality Ultra/High/Medium/Low (heavy passes Ultra/High only; default High
+  desktop, Medium mobile). Sunset/night sky + lantern/bloom/shaft grading.
+- Cliff/pool/torii colliders added; driving physics and tests unchanged (8/8).
+
 ## v1.0.0 — 2026-12-23
 - Rebuilt foundation: Three.js + Rapier + Vite + TypeScript (was single-file JS).
 - Raycast-wheel RWD physics: torque curve, 6-speed auto, tyre slip, suspension,
