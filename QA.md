@@ -25,3 +25,16 @@ menu + driving render correctly, no page console errors observed.
 4. Hit barrier + bump at speed: no launch/sink?
 5. Sprint mode gates, drift score, rain grip, night, touch/gamepad.
 6. FPS counter (browser) at 1080p High.
+
+## v1.1.0 graphics pass (2026-12-25)
+Automated: `npm test` 8/8 (physics untouched), `npm run build` clean.
+Headless Chromium (SwiftShader, layout evidence only — ~1 fps software rendering,
+NOT a performance measure): Medium day/sunset/night driving screenshots inspected
+(`screenshot-v11-*.png`); High night at 320x180 rendered with GTAO + bloom + PCSS +
+planar reflection all enabled, zero console errors. Ultra uses the same chain with
+4096 shadow map / full-res GTAO / higher pixel ratio and was not screenshot-verified
+headlessly. Real-GPU FPS (RTX 5060) and driving feel remain **untested** — needs
+Atharva playtest: Ultra first, drop to High/Medium if it stutters.
+Known visual limits: cliffs read wall-like at distance, light shafts are additive
+volumes (not ray-marched), GTAO treats canopy cards as solid, car is still the
+labelled procedural placeholder.

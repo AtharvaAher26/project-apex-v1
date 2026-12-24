@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { CAR, Tuning, defaultTuning, autoGear, rpmForSpeed, driveForceAtWheels, tyreLongitudinalForce, tyreLateralForce, absBrakeForce } from './physics';
+import { buildGraphics, QUALITIES, Quality } from './graphics';
 
 const tuning: Tuning = { ...defaultTuning };
 const $ = (id: string) => document.getElementById(id)!;
@@ -30,7 +31,8 @@ sun.shadow.camera.left = -90; sun.shadow.camera.right = 90;
 sun.shadow.camera.top = 90; sun.shadow.camera.bottom = -90;
 sun.shadow.camera.far = 700; sun.shadow.bias = -0.0004;
 scene.add(sun, sun.target);
-scene.add(new THREE.HemisphereLight(0xbfe0ff, 0x5d7a52, 0.75));
+const hemi = new THREE.HemisphereLight(0xbfe0ff, 0x5d7a52, 0.75);
+scene.add(hemi);
 
 // Sky dome (gradient shader)
 const sky = new THREE.Mesh(new THREE.SphereGeometry(2200, 24, 12), new THREE.ShaderMaterial({
@@ -186,7 +188,7 @@ async function main(): Promise<void> {
   world.createCollider(RAPIER.ColliderDesc.cuboid(1200, 0.5, 1200).setTranslation(0, -0.5, 0).setFriction(1), groundBody);
 
   // Road + curbs + centre dashes feel via texture repeat
-  const roadMat = new THREE.MeshStandardMaterial({ map: asphaltTex, roughness: 0.94, metalness: 0 });
+  const roadMat = new THREE.MeshStandardMaterial({ map: asphaltTex, roughness: 0.94, metalness: 0, side: THREE.DoubleSide });
   asphaltTex.repeat.set(1, 1);
   scene.add(ribbon(13, 0.01, roadMat, 0.055));
   const curbMat = new THREE.MeshStandardMaterial({ color: 0xd8d8d8, roughness: 0.8 });
@@ -288,13 +290,21 @@ async function main(): Promise<void> {
     const cap = new THREE.Mesh(new THREE.ConeGeometry(105, h * 0.34, 7), snowMat);
     cap.position.set(m.position.x, h - h * 0.17 - 6, m.position.z); scene.add(cap);
   }
-  const sea = new THREE.Mesh(new THREE.PlaneGeometry(2400, 700),
-    new THREE.MeshPhysicalMaterial({ color: 0x1d5f86, roughness: 0.12, metalness: 0.1 }));
-  sea.rotation.x = -Math.PI / 2; sea.position.set(0, -0.4, 820); scene.add(sea);
+  // Sea is built by the graphics module (flow-map water, technique 8).
+
+  // ---------- v1.1 graphics: 11 techniques (see src/graphics.ts) ----------
+  const graphics = buildGraphics(scene, camera, renderer, sun, samples);
+  for (const c of graphics.colliders) {
+    const b = world.createRigidBody(RAPIER.RigidBodyDesc.fixed()
+      .setTranslation(c.x, c.hy, c.z)
+      .setRotation(new THREE.Quaternion().setFromEuler(new THREE.Euler(0, c.yaw, 0))));
+    world.createCollider(RAPIER.ColliderDesc.cuboid(c.hx, c.hy, c.hz).setFriction(0.6), b);
+  }
 
   // ---------- Car body (Rapier) ----------
   const car = buildCar(); scene.add(car.group);
-  const spawnIdx = 6;
+  const atParam = Number(new URLSearchParams(location.search).get('at'));
+  const spawnIdx = Number.isFinite(atParam) && atParam > 0 ? Math.floor(atParam) % SAMPLES : 6; // QA scenic-spawn hook
   const spawnPos = samples[spawnIdx].clone(); spawnPos.y = 0.75;
   const spawnTan = samples[spawnIdx + 4].clone().sub(samples[spawnIdx]).normalize();
   const spawnYaw = Math.atan2(-spawnTan.x, -spawnTan.z);
@@ -385,26 +395,53 @@ async function main(): Promise<void> {
     car.paint.color.setHex(Number((b as HTMLElement).dataset.paint)); selectIn('paint-row', b as HTMLElement);
   }));
   const times = ['Day', 'Sunset', 'Night']; let timeIdx = 0;
-  $('time-btn').addEventListener('click', () => {
-    timeIdx = (timeIdx + 1) % 3; $('time-btn').textContent = `Time: ${times[timeIdx]}`;
-    if (timeIdx === 0) { sun.intensity = 3.2; sun.color.setHex(0xfff2dd); scene.fog!.color.setHex(0xcfe4f2); }
-    if (timeIdx === 1) { sun.intensity = 2.1; sun.color.setHex(0xff9a4d); scene.fog!.color.setHex(0xf2c49b); }
-    if (timeIdx === 2) { sun.intensity = 0.55; sun.color.setHex(0x8fb4e8); scene.fog!.color.setHex(0x14263e); }
-  });
+  const skyUniforms = (sky.material as THREE.ShaderMaterial).uniforms;
+  function applyTime(idx: number): void {
+    timeIdx = idx; $('time-btn').textContent = `Time: ${times[timeIdx]}`;
+    if (timeIdx === 0) {
+      sun.intensity = 3.2; sun.color.setHex(0xfff2dd); scene.fog!.color.setHex(0xcfe4f2);
+      skyUniforms.top.value.setHex(0x2f6fb8); skyUniforms.mid.value.setHex(0xbfe0f4); skyUniforms.bot.value.setHex(0xf6e3c2);
+    }
+    if (timeIdx === 1) {
+      sun.intensity = 2.1; sun.color.setHex(0xff9a4d); scene.fog!.color.setHex(0xdfa87e);
+      skyUniforms.top.value.setHex(0x46589e); skyUniforms.mid.value.setHex(0xe8a06a); skyUniforms.bot.value.setHex(0xffd9a0);
+    }
+    if (timeIdx === 2) {
+      sun.intensity = 0.55; sun.color.setHex(0x8fb4e8); scene.fog!.color.setHex(0x14263e);
+      skyUniforms.top.value.setHex(0x060d24); skyUniforms.mid.value.setHex(0x14263e); skyUniforms.bot.value.setHex(0x24344e);
+    }
+    hemi.intensity = [0.75, 0.45, 0.16][timeIdx];
+    renderer.toneMappingExposure = [1.05, 1.0, 0.88][timeIdx];
+    graphics.setTimeOfDay(timeIdx); // lantern emissive/bloom, shafts, mist, IBL level
+  }
+  $('time-btn').addEventListener('click', () => applyTime((timeIdx + 1) % 3));
   const weathers = ['Clear', 'Rain', 'Fog']; let weatherIdx = 0;
-  $('weather-btn').addEventListener('click', () => {
-    weatherIdx = (weatherIdx + 1) % 3; $('weather-btn').textContent = `Weather: ${weathers[weatherIdx]}`;
+  function applyWeather(idx: number): void {
+    weatherIdx = idx; $('weather-btn').textContent = `Weather: ${weathers[weatherIdx]}`;
     rain.visible = weatherIdx === 1; weatherGrip = weatherIdx === 1 ? 0.74 : 1;
     (scene.fog as THREE.Fog).near = weatherIdx === 2 ? 40 : 260;
     (scene.fog as THREE.Fog).far = weatherIdx === 2 ? 420 : 1500;
-  });
-  const qualities = ['High', 'Medium', 'Low']; let qualityIdx = 0;
+  }
+  $('weather-btn').addEventListener('click', () => applyWeather((weatherIdx + 1) % 3));
+  // Quality: Ultra/High carry GTAO+bloom+planar reflection+PCSS; default High on
+  // desktop, Medium on coarse-pointer/mobile so phones stay safe.
+  const isMobile = matchMedia('(pointer: coarse)').matches || innerWidth < 760;
+  let quality: Quality = isMobile ? 'Medium' : 'High';
+  function applyQuality(q: Quality): void {
+    quality = q; $('quality-btn').textContent = `Quality: ${q}`;
+    graphics.setQuality(q);
+  }
   $('quality-btn').addEventListener('click', () => {
-    qualityIdx = (qualityIdx + 1) % 3; $('quality-btn').textContent = `Quality: ${qualities[qualityIdx]}`;
-    renderer.setPixelRatio(qualityIdx === 0 ? Math.min(devicePixelRatio, 2) : qualityIdx === 1 ? 1.25 : 1);
-    renderer.shadowMap.enabled = qualityIdx < 2;
-    scene.traverse(o => { const m = o as THREE.Mesh; if (m.material) (m.material as THREE.Material).needsUpdate = true; });
+    applyQuality(QUALITIES[(QUALITIES.indexOf(quality) + 1) % QUALITIES.length]);
   });
+  // QA / shareable view params: ?quality=Ultra&time=Night&weather=Fog&drive=1&at=125
+  const params = new URLSearchParams(location.search);
+  const qParam = QUALITIES.find(q => q.toLowerCase() === (params.get('quality') || '').toLowerCase());
+  applyQuality(qParam || quality);
+  const tParam = times.findIndex(t => t.toLowerCase() === (params.get('time') || '').toLowerCase());
+  applyTime(tParam >= 0 ? tParam : 0);
+  const wParam = weathers.findIndex(w => w.toLowerCase() === (params.get('weather') || '').toLowerCase());
+  if (wParam >= 0) applyWeather(wParam);
   $('sound-btn').addEventListener('click', () => { $('sound-btn').textContent = `Sound: ${toggleSound() ? 'On' : 'Off'}`; });
   $('drive-btn').addEventListener('click', () => { $('menu').classList.add('hidden'); lapStart = performance.now(); sprintStart = performance.now(); });
   addEventListener('keydown', e => { if (e.code === 'KeyM') $('menu').classList.toggle('hidden'); });
@@ -663,13 +700,16 @@ async function main(): Promise<void> {
     $('lap').textContent = `Lap ${fmt(now - lapStart)} · Best ${fmt(bestLap)}`;
     (window as unknown as { __apex: unknown }).__apex = {
       speedKmh: Math.abs(speedF) * 3.6, gear, rpm, x: pos.x, y: pos.y, z: pos.z, simSteps, wheelOmega: [...wheelOmega],
+      graphics: graphics.state(),
     };
-    renderer.render(scene, camera);
+    graphics.update(frameDt, now / 1000);
+    graphics.render();
   }
   requestAnimationFrame(frame);
   addEventListener('resize', () => {
     camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
     renderer.setSize(innerWidth, innerHeight);
+    graphics.resize(innerWidth, innerHeight);
   });
 }
 
