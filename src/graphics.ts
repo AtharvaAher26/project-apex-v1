@@ -1,4 +1,7 @@
 // PROJECT APEX v1.1 graphics pass — 11 techniques, all procedural (no external assets).
+// v1.2 adds a second set of 11 (src/graphics2.ts + CSM here): detailed car,
+// flake clearcoat, cube-camera reflections, POM, leaf translucency, cascaded
+// shadow maps, ripple-sim water, smoke, heat haze, god rays, motion blur.
 //  1 displacement-mapped cracked rock cliffs   2 recursive fractal sakura trees
 //  3 alpha-masked leaf / fern / vine cards     4 procedural wood / bark / moss textures
 //  5 PCSS soft shadows (shader-chunk patch)    6 GTAO ambient occlusion (post)
@@ -15,6 +18,12 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { CSM } from 'three/examples/jsm/csm/CSM.js';
+import {
+  applyParallax, applyTranslucency, RippleSim, SmokeSystem, VelocityBuffer,
+  createFinalEffects, VehicleState, sunDirViewUniform, sunTintUniform,
+  flakeStrengthUniform, pomAmountUniform, translucencyUniform,
+} from './graphics2';
 
 export type Quality = 'Ultra' | 'High' | 'Medium' | 'Low';
 export const QUALITIES: Quality[] = ['Ultra', 'High', 'Medium', 'Low'];
@@ -349,6 +358,10 @@ function flowWaterMaterial(deep: number, shallow: number, opacity: number, scale
       uOpacity: { value: opacity },
       uScale: { value: scale },
       uSunDir: { value: new THREE.Vector3(0.45, 0.8, 0.25).normalize() },
+      uRipple: { value: null }, // v1.2 technique 7: GPU ripple heightfield
+      uRippleStrength: { value: 0 },
+      uPoolCentre: { value: new THREE.Vector2(215, -202) },
+      uPoolSize: { value: new THREE.Vector2(68, 32) },
     },
     vertexShader: `
       varying vec3 vWorld; varying vec2 vUv;
@@ -362,6 +375,8 @@ function flowWaterMaterial(deep: number, shallow: number, opacity: number, scale
       uniform float uTime, uOpacity, uScale;
       uniform sampler2D uFlow, uNoise;
       uniform vec3 uDeep, uShallow, uSunDir;
+      uniform sampler2D uRipple; uniform float uRippleStrength;
+      uniform vec2 uPoolCentre, uPoolSize;
       varying vec3 vWorld; varying vec2 vUv;
       void main() {
         vec2 uv = vWorld.xz * uScale;
@@ -375,13 +390,25 @@ function flowWaterMaterial(deep: number, shallow: number, opacity: number, scale
         float n = mix( n0, n1, blend );
         float detail = texture2D( uNoise, uv * 3.7 - flow * uTime * 0.03 ).r;
         vec3 viewDir = normalize( cameraPosition - vWorld );
-        float fresnel = pow( 1.0 - max( viewDir.y, 0.0 ), 2.4 );
+        vec3 surfNormal = vec3( 0.0, 1.0, 0.0 );
+        if ( uRippleStrength > 0.001 ) {
+          vec2 ruv = ( vWorld.xz - uPoolCentre ) / uPoolSize + 0.5;
+          if ( all( greaterThan( ruv, vec2( 0.01 ) ) ) && all( lessThan( ruv, vec2( 0.99 ) ) ) ) {
+            float e = 1.0 / 192.0;
+            float hC = texture2D( uRipple, ruv ).r;
+            float hX = texture2D( uRipple, ruv + vec2( e, 0.0 ) ).r;
+            float hZ = texture2D( uRipple, ruv + vec2( 0.0, e ) ).r;
+            surfNormal = normalize( vec3(
+              ( hC - hX ) * uRippleStrength, 1.0, ( hC - hZ ) * uRippleStrength ) );
+          }
+        }
+        float fresnel = pow( 1.0 - max( dot( viewDir, surfNormal ), 0.0 ), 2.4 );
         vec3 col = mix( uDeep, uShallow, smoothstep( 0.35, 0.85, n * 0.7 + detail * 0.45 ) );
         col = mix( col, vec3( 0.75, 0.87, 0.96 ), fresnel * 0.55 );
         float foam = smoothstep( 0.78, 0.95, n * 0.6 + detail * 0.55 + flowTex.b * 0.18 );
         col = mix( col, vec3( 0.96, 0.99, 1.0 ), foam * 0.5 );
         vec3 halfDir = normalize( viewDir + uSunDir );
-        float spec = pow( max( dot( vec3( 0.0, 1.0, 0.0 ), halfDir ), 0.0 ), 90.0 );
+        float spec = pow( max( dot( surfNormal, halfDir ), 0.0 ), 90.0 );
         col += spec * 0.35 * ( 0.5 + detail );
         gl_FragColor = vec4( col, uOpacity );
         #include <tonemapping_fragment>
@@ -434,6 +461,8 @@ export interface GraphicsWorld {
   render(): void;
   resize(w: number, h: number): void;
   state(): Record<string, unknown>;
+  registerVehicle(group: THREE.Group, reflectiveMats: THREE.Material[]): void;
+  setVehicleState(v: VehicleState): void;
 }
 
 export function buildGraphics(
@@ -458,6 +487,7 @@ export function buildGraphics(
     displacementMap: rockHeightTex, displacementScale: 11, displacementBias: -5.5,
     roughness: 0.96, metalness: 0,
   });
+  applyParallax(rockMat, rockHeightTex, 0.016); // v1.2 technique 4 (rock)
   const cliffDefs: { x: number; z: number; yaw: number; w: number; h: number }[] = [
     { x: -205, z: -226, yaw: 0, w: 270, h: 36 },          // south-west of start straight
     { x: 255, z: -228, yaw: 0, w: 270, h: 40 },           // south-east, waterfall cliff
@@ -550,6 +580,7 @@ export function buildGraphics(
     const mat = new THREE.MeshStandardMaterial({
       map: tex, alphaTest: 0.42, side: THREE.DoubleSide, roughness: 1,
     });
+    applyTranslucency(mat); // v1.2 technique 5: backlit leaf glow
     const inst = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), mat, Math.max(list.length, 1));
     list.forEach((c, i) => {
       dummy.position.copy(c.pos);
@@ -806,6 +837,87 @@ export function buildGraphics(
   composer.addPass(bloom);
   composer.addPass(new OutputPass());
 
+  // ================= v1.2 systems (techniques 3,6,7,8,9,10,11) =================
+  // Technique 6: cascaded shadow maps (three.js CSM example, MIT). Three
+  // cascades out to 420 m replace the single sun shadow map on Ultra/High;
+  // the PCSS chunk patch above still applies per cascade. The original sun
+  // light is hidden while CSM is active (its colour/intensity are mirrored).
+  const SUN_DIR = new THREE.Vector3(180, 260, 90).normalize(); // direction TO sun
+  const csm = new CSM({
+    camera, parent: scene, cascades: 3, maxFar: 420, mode: 'practical',
+    shadowMapSize: 2048, shadowBias: -0.00018,
+    lightDirection: SUN_DIR.clone().negate(),
+    lightIntensity: sun.intensity, lightNear: 1, lightFar: 1000, lightMargin: 170,
+  });
+  csm.fade = true; // blend cascade boundaries
+  csm.lights.forEach((l) => { l.visible = false; l.shadow.radius = 6; });
+  let csmActive = false;
+  function syncCsmMaterials(): void {
+    scene.traverse((o) => {
+      const m = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
+      if (!m) return;
+      for (const mat of Array.isArray(m) ? m : [m]) {
+        if (!(mat instanceof THREE.MeshStandardMaterial)) continue;
+        if (!mat.userData.apexCsmSetup) {
+          const prev = mat.onBeforeCompile;
+          const patchKey = (mat.userData.apexPatchKey as string) || 'plain';
+          csm.setupMaterial(mat); // sets USE_CSM defines + its onBeforeCompile
+          const csmCompile = mat.onBeforeCompile;
+          mat.onBeforeCompile = (shader, rendererArg) => {
+            if (prev) prev.call(mat, shader, rendererArg); // flake/POM/translucency first
+            csmCompile.call(mat, shader, rendererArg);
+          };
+          mat.customProgramCacheKey = () => `${patchKey}|csm${csmActive ? 1 : 0}`;
+          mat.userData.apexCsmSetup = true;
+          mat.userData.apexPatchKey = patchKey;
+        }
+        const defines = (mat.defines || {}) as Record<string, unknown>;
+        const has = 'USE_CSM' in defines;
+        if (csmActive && !has) {
+          defines.USE_CSM = 1; defines.CSM_CASCADES = 3;
+          if (csm.fade) defines.CSM_FADE = '';
+          mat.defines = defines as Record<string, string | number | boolean>;
+          mat.needsUpdate = true;
+        } else if (!csmActive && has) {
+          delete defines.USE_CSM; delete defines.CSM_CASCADES; delete defines.CSM_FADE;
+          mat.needsUpdate = true;
+        }
+      }
+    });
+  }
+
+  // Technique 3: dynamic reflections — cube camera at the player car,
+  // re-rendered every few frames on Ultra/High, fed to paint/glass/chrome.
+  const cubeRT = new THREE.WebGLCubeRenderTarget(192, {
+    type: THREE.HalfFloatType, generateMipmaps: true,
+    minFilter: THREE.LinearMipmapLinearFilter,
+  });
+  const cubeCam = new THREE.CubeCamera(0.6, 900, cubeRT);
+  scene.add(cubeCam);
+  let vehicleGroup: THREE.Group | null = null;
+  let reflectiveMats: THREE.MeshStandardMaterial[] = [];
+  let vehicleState: VehicleState | null = null;
+  let frameCount = 0;
+
+  // Technique 7: ripple simulation for the pool.
+  const ripple = new RippleSim(192);
+  for (const m of [poolFlowMat, poolFallbackMat]) {
+    (m.uniforms.uRipple as { value: THREE.Texture | null }).value = ripple.texture;
+  }
+  // Technique 8: smoke. Techniques 9+10+11: final pass + velocity buffer.
+  const smoke = new SmokeSystem(softDotTex);
+  group.add(smoke.points);
+  const velocity = new VelocityBuffer();
+  velocity.setSize(innerWidth, innerHeight);
+  const finalFx = createFinalEffects(velocity.texture);
+  composer.addPass(finalFx.pass); // after bloom; OutputPass was added before,
+  // so move OutputPass to the end:
+  composer.passes.splice(composer.passes.indexOf(finalFx.pass), 1);
+  composer.passes.push(finalFx.pass);
+  const outputPass = composer.passes.find((pp) => pp instanceof OutputPass)!;
+  composer.passes.splice(composer.passes.indexOf(outputPass), 1);
+  composer.passes.push(outputPass);
+
   let quality: Quality = 'High';
   let timeIdx = 0;
   const fullCounts = {
@@ -828,6 +940,33 @@ export function buildGraphics(
     }
     sun.shadow.radius = q === 'Ultra' ? 15 : 10; // PCSS blocker-search radius (texels)
     setPCSS(heavy, scene);
+    // v1.2 gating: everything heavy is Ultra/High only (mobile-safe default).
+    csmActive = heavy;
+    sun.visible = !heavy;
+    const cascadeSize = q === 'Ultra' ? 2048 : 1536;
+    csm.shadowMapSize = cascadeSize;
+    csm.lights.forEach((l) => {
+      l.visible = heavy;
+      l.shadow.radius = q === 'Ultra' ? 7 : 5;
+      if (l.shadow.mapSize.x !== cascadeSize) {
+        l.shadow.mapSize.set(cascadeSize, cascadeSize);
+        if (l.shadow.map) { l.shadow.map.dispose(); l.shadow.map = null; }
+      }
+    });
+    syncCsmMaterials();
+    pomAmountUniform.value = heavy ? 1 : 0;
+    flakeStrengthUniform.value = heavy ? 1 : 0.55; // paint glints are cheap; keep some
+    translucencyUniform.value = heavy ? [0.85, 1.15, 0.06][timeIdx] : 0;
+    for (const m of [poolFlowMat, poolFallbackMat]) {
+      (m.uniforms.uRippleStrength as { value: number }).value = heavy ? 26 : 0;
+    }
+    finalFx.pass.enabled = heavy;
+    (finalFx.uniforms.uBlurStrength as { value: number }).value = heavy ? 1.5 : 0;
+    for (const m of reflectiveMats) {
+      m.envMap = heavy ? cubeRT.texture : null; // fall back to scene IBL below High
+      m.needsUpdate = true;
+    }
+    smoke.setScale(innerHeight * renderer.getPixelRatio());
     gtao.enabled = heavy;
     bloom.enabled = heavy;
     reflector.visible = heavy;
@@ -860,6 +999,12 @@ export function buildGraphics(
       if (m && 'envMapIntensity' in m) m.envMapIntensity = envLevel;
     });
     (mist.material as THREE.PointsMaterial).opacity = [0.11, 0.16, 0.2][idx];
+    // v1.2: sun tint for flake/translucency/god rays; strengths by time.
+    sunTintUniform.value.setHex([0xfff2dd, 0xffb066, 0x8fb4e8][idx]);
+    (finalFx.uniforms.uGodTint.value as THREE.Color).setHex([0xffe6b8, 0xffa050, 0x223355][idx]);
+    const heavy = quality === 'Ultra' || quality === 'High';
+    translucencyUniform.value = heavy ? [0.85, 1.15, 0.06][idx] : 0;
+    smoke.setTint([0xffffff, 0xffd9b8, 0x5a6c8c][idx]);
   }
 
   let elapsed = 0;
@@ -902,16 +1047,81 @@ export function buildGraphics(
           cz + Math.cos(t * 0.7 + ph * 4) * 1.4);
       }
       petalPos.needsUpdate = true;
+      // ---- v1.2 per-frame ----
+      frameCount++;
+      const heavy = quality === 'Ultra' || quality === 'High';
+      // Sun direction in view space for flake paint + leaf translucency.
+      camera.updateMatrixWorld();
+      const camQuat = camera.getWorldQuaternion(new THREE.Quaternion()).invert();
+      sunDirViewUniform.value.copy(SUN_DIR).applyQuaternion(camQuat).normalize();
+      if (heavy) {
+        csm.lights.forEach((l) => { l.color.copy(sun.color); l.intensity = sun.intensity; });
+        csm.update();
+        csm.updateUniforms();
+        if (frameCount % 45 === 0) syncCsmMaterials(); // pick up car/AI materials
+        // Ripple sim: car splash drop when close to the pool.
+        let splash: THREE.Vector2 | null = null;
+        let splashStrength = 0;
+        if (vehicleState) {
+          const dx = vehicleState.x - POOL.x, dz = vehicleState.z - POOL.z;
+          if (Math.abs(dx) < 40 && Math.abs(dz) < 24 && Math.abs(vehicleState.speed) > 2) {
+            splash = new THREE.Vector2(dx / 68 + 0.5, dz / 32 + 0.5);
+            splashStrength = Math.min(1.6, Math.abs(vehicleState.speed) * 0.05);
+          }
+        }
+        ripple.step(renderer, splash, splashStrength);
+        for (const m of [poolFlowMat, poolFallbackMat]) {
+          (m.uniforms.uRipple as { value: THREE.Texture | null }).value = ripple.texture;
+        }
+        // God rays / heat haze strengths.
+        const toSun = SUN_DIR.clone();
+        const camFwd = camera.getWorldDirection(new THREE.Vector3());
+        const facing = camFwd.dot(toSun);
+        const sunScreen = camera.position.clone().addScaledVector(toSun, 800).project(camera);
+        (finalFx.uniforms.uSunScreen.value as THREE.Vector2)
+          .set(sunScreen.x * 0.5 + 0.5, sunScreen.y * 0.5 + 0.5);
+        (finalFx.uniforms.uGodStrength as { value: number }).value =
+          facing > 0.25 ? [0.5, 0.95, 0][timeIdx] * Math.min(1, (facing - 0.25) * 2.2) : 0;
+        const heat = vehicleState
+          ? 0.25 + vehicleState.throttle * 0.75 + Math.min(0.5, Math.abs(vehicleState.speed) / 70)
+          : 0.3;
+        (finalFx.uniforms.uHazeStrength as { value: number }).value =
+          [0.55, 0.4, 0.08][timeIdx] * heat;
+        (finalFx.uniforms.uTime as { value: number }).value = t;
+        (finalFx.uniforms.uAspect as { value: number }).value = camera.aspect;
+      }
+      smoke.update(dt, vehicleState, heavy);
     },
     setQuality: applyQuality,
     setTimeOfDay: applyTime,
     render(): void {
       renderer.shadowMap.needsUpdate = true;
-      if (quality === 'Ultra' || quality === 'High') composer.render();
+      const heavy = quality === 'Ultra' || quality === 'High';
+      if (heavy && vehicleGroup) {
+        // Technique 3: refresh dynamic reflections (staggered cadence).
+        const cadence = quality === 'Ultra' ? 3 : 4;
+        if (frameCount % cadence === 0) {
+          cubeCam.position.set(
+            vehicleGroup.position.x, vehicleGroup.position.y + 1.05, vehicleGroup.position.z);
+          vehicleGroup.visible = false;
+          smoke.points.visible = false;
+          cubeCam.update(renderer, scene);
+          vehicleGroup.visible = true;
+          smoke.points.visible = true; // restore for the main render
+        }
+        // Technique 11: velocity buffer for player + AI cars.
+        const groups: THREE.Object3D[] = [vehicleGroup];
+        scene.traverse((o) => { if (o.userData.apexAiCar) groups.push(o); });
+        velocity.render(renderer, scene, camera, groups, [shafts, smoke.points]);
+        renderer.shadowMap.needsUpdate = true; // ensure cascades render for main pass
+      }
+      if (heavy) composer.render();
       else renderer.render(scene, camera);
     },
     resize(w: number, h: number): void {
       composer.setSize(w, h);
+      velocity.setSize(w, h);
+      smoke.setScale(h * renderer.getPixelRatio());
       if (quality === 'High') gtao.setSize(Math.floor(w / 2), Math.floor(h / 2));
     },
     state(): Record<string, unknown> {
@@ -920,7 +1130,27 @@ export function buildGraphics(
         sakuraCards: sakuraCards.count, ferns: ferns.count, vines: vines.count,
         gtao: gtao.enabled, bloom: bloom.enabled, pcss: quality === 'Ultra' || quality === 'High',
         planarReflection: reflector.visible, shadowMapSize: sun.shadow.mapSize.x,
+        csm: csmActive, cascades: csmActive ? 3 : 0,
+        cubeReflections: (quality === 'Ultra' || quality === 'High') && !!vehicleGroup,
+        pom: pomAmountUniform.value > 0, translucency: translucencyUniform.value,
+        rippleSim: quality === 'Ultra' || quality === 'High',
+        smoke: smoke.points.visible,
+        godRays: (finalFx.uniforms.uGodStrength as { value: number }).value,
+        heatHaze: (finalFx.uniforms.uHazeStrength as { value: number }).value,
+        motionBlur: finalFx.pass.enabled,
       };
     },
+    registerVehicle(group: THREE.Group, mats: THREE.Material[]): void {
+      vehicleGroup = group;
+      reflectiveMats = mats.filter(
+        (m): m is THREE.MeshStandardMaterial => m instanceof THREE.MeshStandardMaterial);
+      const heavy = quality === 'Ultra' || quality === 'High';
+      for (const m of reflectiveMats) {
+        m.envMap = heavy ? cubeRT.texture : null;
+        m.needsUpdate = true;
+      }
+      syncCsmMaterials();
+    },
+    setVehicleState(v: VehicleState): void { vehicleState = v; },
   };
 }

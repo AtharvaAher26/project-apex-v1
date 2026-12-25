@@ -3,6 +3,7 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import RAPIER from '@dimforge/rapier3d-compat';
 import { CAR, Tuning, defaultTuning, autoGear, rpmForSpeed, driveForceAtWheels, tyreLongitudinalForce, tyreLateralForce, absBrakeForce } from './physics';
 import { buildGraphics, QUALITIES, Quality } from './graphics';
+import { applyFlakePaint, applyParallax, asphaltMaps } from './graphics2';
 
 const tuning: Tuning = { ...defaultTuning };
 const $ = (id: string) => document.getElementById(id)!;
@@ -96,12 +97,16 @@ function ribbon(width: number, y: number, mat: THREE.Material, uvScale = 0.08): 
 }
 
 // ---------- Car visual (PLACEHOLDER — detailed procedural, separate wheels) ----------
-function buildCar(color = 0xb01020): { group: THREE.Group; wheels: THREE.Group[]; steerPivots: THREE.Group[]; brakeMats: THREE.MeshStandardMaterial[]; paint: THREE.MeshPhysicalMaterial } {
+function buildCar(color = 0xb01020, detailed = false): { group: THREE.Group; wheels: THREE.Group[]; steerPivots: THREE.Group[]; brakeMats: THREE.MeshStandardMaterial[]; paint: THREE.MeshPhysicalMaterial; glass: THREE.MeshPhysicalMaterial; chrome: THREE.MeshStandardMaterial } {
   const group = new THREE.Group();
-  const paint = new THREE.MeshPhysicalMaterial({ color, metalness: 0.25, roughness: 0.32, clearcoat: 1, clearcoatRoughness: 0.08 });
+  // v1.2 technique 1+2: still a labelled procedural placeholder (NOT
+  // photoscanned — see ASSETS.md), but with far more modelled detail and a
+  // clearcoat metal-flake paint shader instead of flat cartoon colour.
+  const paint = new THREE.MeshPhysicalMaterial({ color, metalness: 0.12, roughness: 0.34, clearcoat: 1, clearcoatRoughness: 0.06, envMapIntensity: 1.25 });
+  applyFlakePaint(paint);
   const black = new THREE.MeshStandardMaterial({ color: 0x111318, roughness: 0.55, metalness: 0.4 });
-  const glass = new THREE.MeshPhysicalMaterial({ color: 0x101c26, roughness: 0.05, metalness: 0.1, clearcoat: 1 });
-  const chrome = new THREE.MeshStandardMaterial({ color: 0xd8dee6, roughness: 0.18, metalness: 1 });
+  const glass = new THREE.MeshPhysicalMaterial({ color: 0x101c26, roughness: 0.05, metalness: 0.1, clearcoat: 1, envMapIntensity: 1.4 });
+  const chrome = new THREE.MeshStandardMaterial({ color: 0xd8dee6, roughness: 0.18, metalness: 1, envMapIntensity: 1.3 });
 
   // Sculpted body from side-profile extrusion (forward = -Z after rotation)
   const profile = new THREE.Shape();
@@ -151,10 +156,79 @@ function buildCar(color = 0xb01020): { group: THREE.Group; wheels: THREE.Group[]
   const spoiler = new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.05, 0.34), black); spoiler.position.set(0, 1.06, 2.08); spoiler.rotation.x = 0.1; spoiler.castShadow = true; group.add(spoiler);
   for (const sx of [-0.55, 0.55]) { const post = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.2, 0.08), black); post.position.set(sx, 0.94, 2.1); group.add(post); }
   const diffuser = new THREE.Mesh(new THREE.BoxGeometry(1.45, 0.18, 0.08), black); diffuser.position.set(0, 0.22, 2.3); group.add(diffuser);
+  // --- v1.2 modelled detail: arches, skirts, splitter, shut lines, trim ---
+  const trimMat = new THREE.MeshStandardMaterial({ color: 0x0c0e11, roughness: 0.42, metalness: 0.55 });
+  for (const [wx, wz] of [[-0.83, -1.35], [0.83, -1.35], [-0.83, 1.3], [0.83, 1.3]] as const) {
+    const arch = new THREE.Mesh(new THREE.TorusGeometry(0.46, 0.055, 8, 22, Math.PI), trimMat);
+    arch.position.set(wx, CAR.wheelRadius + 0.02, wz);
+    arch.rotation.y = Math.PI / 2;
+    group.add(arch);
+  }
+  for (const sx of [-1, 1]) {
+    const skirt = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.16, 1.75), trimMat);
+    skirt.position.set(sx * 0.87, 0.2, -0.02); group.add(skirt);
+    // Door shut lines + handle (thin dark insets read as panel gaps)
+    for (const dz of [-0.62, 0.58]) {
+      const shut = new THREE.Mesh(new THREE.BoxGeometry(0.015, 0.52, 0.022), trimMat);
+      shut.position.set(sx * 0.905, 0.58, dz); group.add(shut);
+    }
+    const handle = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.035, 0.2), chrome);
+    handle.position.set(sx * 0.91, 0.8, 0.32); group.add(handle);
+    // Chrome window trim + mirror stalk
+    const winTrim = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.03, 1.9), chrome);
+    winTrim.position.set(sx * 0.76, 0.9, 0.05); group.add(winTrim);
+    const stalk = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.035, 0.05), trimMat);
+    stalk.position.set(sx * 0.85, 0.98, -0.72); group.add(stalk);
+    if (detailed) {
+      const canard = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.025, 0.16), trimMat);
+      canard.position.set(sx * 0.78, 0.34, -2.28); canard.rotation.z = sx * 0.18; group.add(canard);
+      const fenderVent = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.1, 0.34), trimMat);
+      fenderVent.position.set(sx * 0.905, 0.62, -0.88); group.add(fenderVent);
+    }
+  }
+  const splitter = new THREE.Mesh(new THREE.BoxGeometry(1.72, 0.05, 0.34), trimMat);
+  splitter.position.set(0, 0.13, -2.32); group.add(splitter);
+  // Grille slats + DRL strip + full-width rear light bar + plate
+  for (let i = 0; i < 3; i++) {
+    const slat = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.028, 0.02), chrome);
+    slat.position.set(0, 0.35 + i * 0.075, -2.34); group.add(slat);
+  }
+  const drlMat = new THREE.MeshStandardMaterial({ color: 0xeaf6ff, emissive: 0xcfe8ff, emissiveIntensity: 2.4, roughness: 0.2 });
+  const drl = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.035, 0.03), drlMat);
+  drl.position.set(0, 0.585, -2.315); group.add(drl);
+  const lightBarMat = new THREE.MeshStandardMaterial({ color: 0x550000, emissive: 0xff2020, emissiveIntensity: 0.9 });
+  brakeMats.push(lightBarMat);
+  const lightBar = new THREE.Mesh(new THREE.BoxGeometry(1.34, 0.045, 0.03), lightBarMat);
+  lightBar.position.set(0, 0.72, 2.315); group.add(lightBar);
+  const plate = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.13, 0.02),
+    new THREE.MeshStandardMaterial({ color: 0xf2f4f6, roughness: 0.5 }));
+  plate.position.set(0, 0.5, 2.32); group.add(plate);
+  if (detailed) {
+    for (const sx of [-0.34, 0.34]) { // hood vents
+      const vent = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.02, 0.62), trimMat);
+      vent.position.set(sx, 0.905, -1.28); vent.rotation.x = 0.045; group.add(vent);
+    }
+    const fin = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.13, 0.3), paint);
+    fin.position.set(0, 1.36, 0.78); fin.rotation.x = 0.16; group.add(fin);
+    for (const sx of [-0.79, 0.79]) { // wing endplates
+      const end = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.2, 0.4), trimMat);
+      end.position.set(sx, 1.04, 2.08); group.add(end);
+    }
+    for (let i = 0; i < 4; i++) { // diffuser fins
+      const dfin = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.15, 0.12), trimMat);
+      dfin.position.set(-0.45 + i * 0.3, 0.2, 2.34); group.add(dfin);
+    }
+  }
 
   // Wheels: steer pivot -> spin group -> tyre/rim/spokes/brake
   const wheels: THREE.Group[] = [], steerPivots: THREE.Group[] = [];
-  const tyreMat = new THREE.MeshStandardMaterial({ color: 0x15161a, roughness: 0.92 });
+  const treadTex = canvasTexture((g, s) => {
+    g.fillStyle = '#808080'; g.fillRect(0, 0, s, s);
+    g.fillStyle = '#2a2a2a';
+    for (let x = 0; x < s; x += 32) { g.fillRect(x, 0, 9, s); g.fillRect(x + 14, 0, 5, s * 0.4); g.fillRect(x + 14, s * 0.6, 5, s * 0.4); }
+  });
+  treadTex.repeat.set(6, 1);
+  const tyreMat = new THREE.MeshStandardMaterial({ color: 0x15161a, roughness: 0.94, bumpMap: treadTex, bumpScale: 0.6 });
   const rimMat = new THREE.MeshStandardMaterial({ color: 0xc9ced6, roughness: 0.25, metalness: 1 });
   const positions: [number, number][] = [[-0.79, -1.35], [0.79, -1.35], [-0.79, 1.3], [0.79, 1.3]];
   for (const [x, z] of positions) {
@@ -168,10 +242,16 @@ function buildCar(color = 0xb01020): { group: THREE.Group; wheels: THREE.Group[]
       spoke.rotation.x = (i / 5) * Math.PI * 2; spin.add(spoke);
     }
     const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.03, 20), chrome); disc.rotation.z = Math.PI / 2; spin.add(disc);
+    const sidewall = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.018, 6, 32),
+      new THREE.MeshStandardMaterial({ color: 0x23252a, roughness: 0.85 }));
+    sidewall.rotation.y = Math.PI / 2; sidewall.position.x = Math.sign(x) * 0.135; spin.add(sidewall);
+    const caliper = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.16, 0.1),
+      new THREE.MeshStandardMaterial({ color: 0xc01818, roughness: 0.4, metalness: 0.3 }));
+    caliper.position.set(0, 0.1, 0.13); pivot.add(caliper); // fixed, does not spin
     pivot.add(spin); group.add(pivot);
     wheels.push(spin); steerPivots.push(pivot);
   }
-  return { group, wheels, steerPivots, brakeMats, paint };
+  return { group, wheels, steerPivots, brakeMats, paint, glass, chrome };
 }
 
 // ---------- Main ----------
@@ -188,12 +268,16 @@ async function main(): Promise<void> {
   world.createCollider(RAPIER.ColliderDesc.cuboid(1200, 0.5, 1200).setTranslation(0, -0.5, 0).setFriction(1), groundBody);
 
   // Road + curbs + centre dashes feel via texture repeat
-  const roadMat = new THREE.MeshStandardMaterial({ map: asphaltTex, roughness: 0.94, metalness: 0, side: THREE.DoubleSide });
+  const asphalt = asphaltMaps(); // v1.2 technique 4: POM height/normal for road
+  const roadMat = new THREE.MeshStandardMaterial({ map: asphaltTex, normalMap: asphalt.normal, normalScale: new THREE.Vector2(0.32, 0.32), roughness: 0.94, metalness: 0, side: THREE.DoubleSide });
+  applyParallax(roadMat, asphalt.height, 0.011);
   asphaltTex.repeat.set(1, 1);
   scene.add(ribbon(13, 0.01, roadMat, 0.055));
   const curbMat = new THREE.MeshStandardMaterial({ color: 0xd8d8d8, roughness: 0.8 });
   // Skid pad (open area south of start straight)
-  const skid = new THREE.Mesh(new THREE.CircleGeometry(56, 48), roadMat.clone());
+  const skidMat = roadMat.clone();
+  applyParallax(skidMat, asphalt.height, 0.011); // clone drops onBeforeCompile
+  const skid = new THREE.Mesh(new THREE.CircleGeometry(56, 48), skidMat);
   skid.rotation.x = -Math.PI / 2; skid.position.set(20, 0.015, -248); skid.receiveShadow = true; scene.add(skid);
   const skidRing = new THREE.Mesh(new THREE.RingGeometry(38, 39.2, 64), new THREE.MeshBasicMaterial({ color: 0xffffff }));
   skidRing.rotation.x = -Math.PI / 2; skidRing.position.set(20, 0.03, -248); scene.add(skidRing);
@@ -302,7 +386,8 @@ async function main(): Promise<void> {
   }
 
   // ---------- Car body (Rapier) ----------
-  const car = buildCar(); scene.add(car.group);
+  const car = buildCar(0xb01020, true); scene.add(car.group);
+  graphics.registerVehicle(car.group, [car.paint, car.glass, car.chrome]);
   const atParam = Number(new URLSearchParams(location.search).get('at'));
   const spawnIdx = Number.isFinite(atParam) && atParam > 0 ? Math.floor(atParam) % SAMPLES : 6; // QA scenic-spawn hook
   const spawnPos = samples[spawnIdx].clone(); spawnPos.y = 0.75;
@@ -353,7 +438,7 @@ async function main(): Promise<void> {
   const aiCars: { group: THREE.Group; body: RAPIER.RigidBody; s: number; speed: number; lane: number }[] = [];
   const aiColors = [0x2456c8, 0xe8e8e8, 0x18a058, 0xf2c230, 0x7030c0, 0x22262c];
   for (let i = 0; i < 6; i++) {
-    const ai = buildCar(aiColors[i]); scene.add(ai.group);
+    const ai = buildCar(aiColors[i]); ai.group.userData.apexAiCar = true; scene.add(ai.group);
     const body = world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased());
     world.createCollider(RAPIER.ColliderDesc.cuboid(0.88, 0.5, 2.18), body);
     aiCars.push({ group: ai.group, body, s: (i + 1) / 7, speed: 13 + i * 1.7, lane: i % 2 === 0 ? -3.1 : 3.1 });
@@ -702,6 +787,13 @@ async function main(): Promise<void> {
       speedKmh: Math.abs(speedF) * 3.6, gear, rpm, x: pos.x, y: pos.y, z: pos.z, simSteps, wheelOmega: [...wheelOmega],
       graphics: graphics.state(),
     };
+    graphics.setVehicleState({
+      x: pos.x, y: pos.y, z: pos.z,
+      yaw: Math.atan2(-fwd.x, -fwd.z),
+      vx: vel.x, vz: vel.z, speed: speedF,
+      latSpeed: V().set(vel.x, vel.y, vel.z).dot(V().set(1, 0, 0).applyQuaternion(quat)),
+      throttle: readInput().throttle, rpmNorm: rpm / CAR.redlineRpm,
+    });
     graphics.update(frameDt, now / 1000);
     graphics.render();
   }
