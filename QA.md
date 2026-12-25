@@ -38,3 +38,19 @@ Atharva playtest: Ultra first, drop to High/Medium if it stutters.
 Known visual limits: cliffs read wall-like at distance, light shafts are additive
 volumes (not ray-marched), GTAO treats canopy cards as solid, car is still the
 labelled procedural placeholder.
+
+## v1.2.0 car-graphics pass (2026-12-25)
+Automated: `npm test` 8/8 (physics untouched), `npm run build` clean.
+Headless Chromium (SwiftShader, layout/state evidence only — NOT performance):
+Medium driving screenshot inspected (`screenshot-v12-medium.png`; detailed
+car, flake paint, road normal detail visible; road normal strength was
+reduced after this shot because it read cobblestone-like). High at 480x270
+ran with CSM (3 cascades) + cube reflections + POM + translucency + ripple
+sim + smoke + god rays (0.19-0.35) + heat haze (0.42-0.58) + motion blur all
+enabled in `window.__apex.graphics`, zero console errors; a High screenshot
+could not be captured headlessly (SwiftShader frame + readback too slow),
+same limitation as v1.1 Ultra. Real-GPU FPS (RTX 5060), paint/reflection
+look in motion, and driving feel remain **untested** — needs Atharva
+playtest: High first, drop to Medium if it stutters.
+Known limits: car is detailed procedural, NOT photoscanned; smoke/haze/god
+rays/translucency are labelled approximations (see README).

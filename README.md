@@ -1,4 +1,4 @@
-# PROJECT APEX v1.1.0 — Sakura Coast
+# PROJECT APEX v1.2.0 — Sakura Coast
 
 Browser open-world-style racing game foundation: handling-first raycast-wheel physics
 on a 2.13 km Japanese-coast-inspired test circuit (straight, fast bend, hairpin,
@@ -46,6 +46,14 @@ Test machine target: Lenovo LOQ, RTX 5060, Chrome/Edge.
   GTAO, bloom, planar reflection and PCSS run only on Ultra/High; default is High
   on desktop and Medium on coarse-pointer/mobile. QA view params:
   `?quality=Ultra&time=Night&weather=Fog&drive=1`.
+- **Graphics (v1.2, `src/graphics2.ts`, de-cartooning the cars):** detailed
+  procedural car (arches/skirts/splitter/shut lines/trim/tread/calipers),
+  clearcoat metal-flake paint shader, dynamic cube-camera reflections on the
+  player car, parallax occlusion mapping (road + rock), backlit leaf
+  translucency, cascaded shadow maps (3 cascades to 420 m, PCSS per cascade),
+  GPU ripple-simulation pool water, drift/exhaust smoke, heat haze, god rays,
+  per-object motion blur (velocity buffer for the cars). All heavy passes run
+  only on Ultra/High; Medium/Low keep the v1.1 path.
 
 ## Honest limitations
 - Car model is a **clearly labelled detailed procedural placeholder** (separate
@@ -62,3 +70,10 @@ Test machine target: Lenovo LOQ, RTX 5060, Chrome/Edge.
 - Light shafts are the standard real-time approximation (additive slanted
   volumes), not true volumetric ray-marching; GTAO treats alpha-cutout canopy
   cards as solid quads, so AO inside canopies is approximate.
+- v1.2 approximations, labelled: car is detailed procedural, **not
+  photoscanned**; smoke is shaded soft sprites (not ray-marched volumetrics);
+  heat haze is screen-space (not depth-masked); god rays are a
+  luminance-threshold radial blur (not depth-occluded); motion blur covers
+  the cars (player + AI), not every moving prop; leaf translucency has no
+  thickness map. CSM + cube reflections + velocity/depth prepasses make
+  Ultra/High heavier than v1.1 — real-GPU FPS still untested.
